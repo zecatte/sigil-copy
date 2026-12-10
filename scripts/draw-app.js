@@ -147,9 +147,8 @@ export class DrawApp extends ApplicationV2 {
     const text = Manager.describe(this.cfg, msg.score, msg.passed);
     if (msg.passed) { this.over = true; this.say(`${text}${msg.test ? " (Keeper test, nothing recorded.)" : ""}`, "ok"); return; }
     if (msg.exhausted) { this.over = true; this.say(`${text} No tries left.`, "bad"); return; }
-    this.say(`${text} ${this.triesText(msg.tries)}`, "warn");
-    this.$("[data-a=again]").hidden = false; this.$("[data-a=submit]").hidden = true;
-    this.over = true; // locked until "Try again"
+    // Not a match yet: the sketch stays on the canvas so the player can keep drawing, then submit again.
+    this.say(`${text} Keep drawing, or Clear to start over. ${this.triesText(msg.tries)}`, "warn");
   }
 
   // ----- live view for watchers -----
