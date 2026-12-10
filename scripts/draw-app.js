@@ -1,0 +1,218 @@
+// Sigil Copy: the player's drawing window and the read-only watcher window.
+import { Manager, MOD, SOCKET, esc } from "./manager.js";
+const { ApplicationV2 } = foundry.applications.api;
+const SIZE = 600;
+const route = (p) => (foundry.utils.getRoute ? foundry.utils.getRoute(p) : p);
+
+/** Paint strokes onto a canvas of logical size 600x600 (works at any display size). */
+export function paintStrokes(cv, strokes, ink = "#2a1a10") {
+  const ctx = cv.getContext("2d");
+  const k = cv.width / SIZE;
+  ctx.setTransform(k, 0, 0, k, 0, 0);
+  ctx.fillStyle = "#efe3c4";
+  ctx.fillRect(0, 0, SIZE, SIZE);
+  ctx.strokeStyle = ink; ctx.fillStyle = ink;
+  ctx.lineWidth = 7; ctx.lineCap = "round"; ctx.lineJoin = "round";
+  for (const st of strokes) {
+    if (st.length === 1) { ctx.beginPath(); ctx.arc(st[0][0], st[0][1], 3.5, 0, 6.2832); ctx.fill(); continue; }
+    ctx.beginPath(); ctx.moveTo(st[0][0], st[0][1]);
+    for (let i = 1; i < st.length; i++) ctx.lineTo(st[i][0], st[i][1]);
+    ctx.stroke();
+  }
+}
+
+export class DrawApp extends ApplicationV2 {
+  static DEFAULT_OPTIONS = {
+    classes: ["sigil-copy"], window: { title: "Sigil Copy", icon: "fa-solid fa-pen-nib", resizable: true },
+    position: { width: 880, height: 620 }
+  };
+  static active = new Map();
+  static announced = new Set();
+
+  static open(sigilId) {
+    const ex = foundry.applications.instances.get(`sigil-copy-draw-${sigilId}`);
+    if (ex) return ex.render({ force: true });
+    return new DrawApp(sigilId).render({ force: true });
+  }
+
+  constructor(sigilId) {
+    super({ id: `sigil-copy-draw-${sigilId}` });
+    this.sigilId = sigilId;
+    this.cfg = Manager.sigils()[sigilId];
+    this.strokes = []; this.cur = null; this.busy = false; this.over = false;
+    DrawApp.active.set(sigilId, this);
+  }
+  get title() { return `Sigil Copy: ${this.cfg?.name ?? ""}`; }
+
+  async _renderHTML() { if (!this.root) this.build(); return this.root; }
+  _replaceHTML(result, content) { content.replaceChildren(result); }
+
+  build() {
+    const cfg = this.cfg;
+    const root = (this.root = document.createElement("div"));
+    root.className = "sc-wrap";
+    root.innerHTML = `
+      <div class="sc-ref"><div class="sc-h">Reference</div>
+        <div class="sc-ref-box"><img class="sc-ref-img" alt="reference"><div class="sc-ref-gone">The reference has faded from memory.</div></div>
+        <div class="sc-count"></div></div>
+      <div class="sc-pad"><div class="sc-h">Your copy</div>
+        <canvas class="sc-canvas" width="${SIZE}" height="${SIZE}"></canvas>
+        <div class="sc-tools">
+          <button type="button" data-a="undo"><i class="fa-solid fa-rotate-left"></i> Undo</button>
+          <button type="button" data-a="clear"><i class="fa-solid fa-eraser"></i> Clear</button>
+          <button type="button" data-a="again" hidden><i class="fa-solid fa-pen"></i> Try again</button>
+          <button type="button" data-a="submit" class="sc-primary"><i class="fa-solid fa-check"></i> Submit</button>
+        </div>
+        <div class="sc-status"></div></div>`;
+    this.$ = (s) => root.querySelector(s);
+    this.cv = this.$(".sc-canvas");
+    this.$(".sc-ref-img").src = route(cfg.image);
+    root.addEventListener("click", (e) => {
+      const a = e.target.closest("[data-a]")?.dataset.a;
+      if (a === "undo") { this.strokes.pop(); this.paint(); this.markDirty(); }
+      else if (a === "clear") { this.strokes = []; this.paint(); this.markDirty(); }
+      else if (a === "submit") this.submit();
+      else if (a === "again") this.newAttempt();
+    });
+    const cv = this.cv;
+    const pt = (e) => { const r = cv.getBoundingClientRect(); return [Math.round((e.clientX - r.left) * SIZE / r.width), Math.round((e.clientY - r.top) * SIZE / r.height)]; };
+    cv.addEventListener("pointerdown", (e) => {
+      if (this.over || this.busy || (e.pointerType === "mouse" && e.button !== 0)) return;
+      cv.setPointerCapture(e.pointerId);
+      this.cur = [pt(e)]; this.strokes.push(this.cur);
+      this.paint(); e.preventDefault();
+    });
+    cv.addEventListener("pointermove", (e) => {
+      if (!this.cur) return;
+      for (const ev of e.getCoalescedEvents?.() ?? [e]) {
+        const p = pt(ev), l = this.cur[this.cur.length - 1];
+        if (Math.hypot(p[0] - l[0], p[1] - l[1]) >= 2) this.cur.push(p);
+      }
+      this.paint(); this.markDirty(); e.preventDefault();
+    });
+    const end = () => { if (this.cur) { this.cur = null; this.markDirty(); } };
+    cv.addEventListener("pointerup", end);
+    cv.addEventListener("pointercancel", end);
+    this.paint();
+    const rec = Manager.record(this.sigilId, game.user.id);
+    if (rec.passed && !game.user.isGM) { this.over = true; this.say("You have already copied this sigil.", "ok"); }
+    else if (!game.user.isGM && cfg.maxTries > 0 && rec.tries >= cfg.maxTries) { this.over = true; this.say("No tries left.", "bad"); }
+    else this.say(this.triesText());
+    this.startRefTimer();
+    this.announce();
+  }
+
+  triesText(extra) {
+    const rec = Manager.record(this.sigilId, game.user.id);
+    const c = this.cfg;
+    if (game.user.isGM) return "Keeper test: nothing is recorded and no pass effects fire.";
+    return `Tries used: ${extra ?? rec.tries}${c.maxTries > 0 ? ` of ${c.maxTries}` : " (unlimited)"}.`;
+  }
+  say(text, cls = "") { const s = this.$(".sc-status"); s.textContent = text; s.className = `sc-status ${cls}`; }
+  paint() { paintStrokes(this.cv, this.strokes); }
+
+  startRefTimer() {
+    clearInterval(this.timer);
+    const box = this.$(".sc-ref-box"), cnt = this.$(".sc-count");
+    box.classList.remove("sc-hidden");
+    if (this.cfg.refMode !== "timed") { cnt.textContent = ""; return; }
+    this.left = Math.max(1, Number(this.cfg.refSeconds) || 10);
+    const tick = () => {
+      if (this.left <= 0) { clearInterval(this.timer); box.classList.add("sc-hidden"); cnt.textContent = "Reference hidden."; return; }
+      cnt.textContent = `The reference fades in ${Math.ceil(this.left)} s`;
+      this.left -= 0.25;
+    };
+    tick();
+    this.timer = setInterval(tick, 250);
+  }
+
+  newAttempt() {
+    this.strokes = []; this.over = false; this.busy = false;
+    this.$("[data-a=again]").hidden = true; this.$("[data-a=submit]").hidden = false;
+    this.paint(); this.markDirty(); this.startRefTimer(); this.say(this.triesText());
+  }
+
+  submit() {
+    if (this.over || this.busy) return;
+    if (!this.strokes.length) return this.say("Draw something first.", "bad");
+    this.busy = true;
+    this.say("The Keeper studies your copy…");
+    if (!Manager.request("submit", { sigilId: this.sigilId, strokes: this.strokes })) { this.busy = false; this.say(this.triesText()); }
+  }
+
+  onResult(msg) {
+    this.busy = false;
+    if (msg.error) { this.say(msg.error, "bad"); if (msg.exhausted || /already|No tries/.test(msg.error)) this.over = true; return; }
+    const text = Manager.describe(this.cfg, msg.score, msg.passed);
+    if (msg.passed) { this.over = true; this.say(`${text}${msg.test ? " (Keeper test, nothing recorded.)" : ""}`, "ok"); return; }
+    if (msg.exhausted) { this.over = true; this.say(`${text} No tries left.`, "bad"); return; }
+    this.say(`${text} ${this.triesText(msg.tries)}`, "warn");
+    this.$("[data-a=again]").hidden = false; this.$("[data-a=submit]").hidden = true;
+    this.over = true; // locked until "Try again"
+  }
+
+  // ----- live view for watchers -----
+  markDirty() {
+    if (!this.cfg.spectate || this.liveTimer) return;
+    this.liveTimer = setTimeout(() => { this.liveTimer = null; this.sendLive(); }, 350);
+  }
+  sendLive(done = false) {
+    if (!this.cfg.spectate) return;
+    game.socket.emit(SOCKET, { type: "live", sigilId: this.sigilId, userId: game.user.id, strokes: this.strokes, done });
+  }
+  announce() {
+    const key = `${this.sigilId}:${game.user.id}`;
+    if (!this.cfg.spectate || game.user.isGM || DrawApp.announced.has(key)) return;
+    DrawApp.announced.add(key);
+    ChatMessage.create({ speaker: { alias: "The Sigil" },
+      content: `<div class="sigil-copy-card"><p><b>${esc(game.user.character?.name ?? game.user.name)}</b> sets to copying <b>${esc(this.cfg.name)}</b>.</p>` +
+        `<button type="button" class="sigil-copy-watch" data-sigil="${this.sigilId}" data-user="${game.user.id}"><i class="fa-solid fa-eye"></i> Watch</button></div>` });
+  }
+
+  async _onClose(options) {
+    clearInterval(this.timer); clearTimeout(this.liveTimer);
+    this.sendLive(true);
+    DrawApp.active.delete(this.sigilId);
+    return super._onClose?.(options);
+  }
+}
+
+export class WatchApp extends ApplicationV2 {
+  static DEFAULT_OPTIONS = {
+    classes: ["sigil-copy"], window: { title: "Watching", icon: "fa-solid fa-eye", resizable: true },
+    position: { width: 560, height: 640 }
+  };
+  static active = new Map();
+
+  static open(sigilId, userId) {
+    const id = `sigil-copy-watch-${sigilId}-${userId}`;
+    const ex = foundry.applications.instances.get(id);
+    if (ex) return ex.render({ force: true });
+    return new WatchApp(sigilId, userId, id).render({ force: true });
+  }
+  constructor(sigilId, userId, id) {
+    super({ id });
+    this.sigilId = sigilId; this.userId = userId; this.strokes = [];
+    this.cfg = Manager.sigils()[sigilId];
+    WatchApp.active.set(`${sigilId}:${userId}`, this);
+  }
+  get title() { const u = game.users.get(this.userId); return `Watching ${u?.character?.name ?? u?.name ?? ""}: ${this.cfg?.name ?? ""}`; }
+  async _renderHTML() {
+    if (!this.root) {
+      const root = (this.root = document.createElement("div"));
+      root.className = "sc-wrap sc-watch";
+      root.innerHTML = `<div class="sc-pad"><canvas class="sc-canvas" width="${SIZE}" height="${SIZE}"></canvas><div class="sc-status">Waiting for strokes…</div></div>`;
+      this.cv = root.querySelector("canvas");
+      paintStrokes(this.cv, []);
+      game.socket.emit(SOCKET, { type: "hello", sigilId: this.sigilId, target: this.userId, from: game.user.id });
+    }
+    return this.root;
+  }
+  _replaceHTML(result, content) { content.replaceChildren(result); }
+  onLive(msg) {
+    this.strokes = msg.strokes ?? [];
+    paintStrokes(this.cv, this.strokes);
+    this.root.querySelector(".sc-status").textContent = msg.done ? "They have stopped drawing." : "Live.";
+  }
+  async _onClose(options) { WatchApp.active.delete(`${this.sigilId}:${this.userId}`); return super._onClose?.(options); }
+}
