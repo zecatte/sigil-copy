@@ -78,6 +78,7 @@ export class SetupApp extends ApplicationV2 {
         <label>Reference <select name="refMode">${opt("always", d.refMode, "Stays visible")}${opt("timed", d.refMode, "Disappears after…")}</select></label>
         <label>…seconds <input type="number" name="refSeconds" min="1" value="${d.refSeconds}"></label>
       </div>
+      <label class="sc-chk"><input type="checkbox" name="eraser"${d.eraser !== false ? " checked" : ""}> Players get the Eraser tool</label>
       <label class="sc-chk"><input type="checkbox" name="spectate"${d.spectate ? " checked" : ""}> Other players can watch the drawing</label>
       <fieldset><legend>On a pass</legend>
         <label>Journal (drop a journal or page here, or paste its UUID) <input name="journal" value="${esc(d.journal)}" placeholder="JournalEntry.…"></label>
@@ -123,6 +124,7 @@ export class SetupApp extends ApplicationV2 {
     d.refMode = g("refMode").value;
     d.refSeconds = Math.max(1, Number(g("refSeconds").value) || 10);
     d.spectate = g("spectate").checked;
+    d.eraser = g("eraser").checked;
     d.journal = g("journal").value.trim();
     d.othersOpen = g("othersOpen").checked;
     d.sound = g("sound").value.trim();

@@ -59,7 +59,7 @@ export class DrawApp extends ApplicationV2 {
         <canvas class="sc-canvas" width="${SIZE}" height="${SIZE}"></canvas>
         <div class="sc-tools">
           <button type="button" data-a="pen" class="sc-tool sc-on"><i class="fa-solid fa-pen"></i> Pen</button>
-          <button type="button" data-a="eraser" class="sc-tool"><i class="fa-solid fa-eraser"></i> Eraser</button>
+          <button type="button" data-a="eraser" class="sc-tool"${cfg.eraser === false ? " hidden" : ""}><i class="fa-solid fa-eraser"></i> Eraser</button>
           <button type="button" data-a="undo"><i class="fa-solid fa-rotate-left"></i> Undo</button>
           <button type="button" data-a="clear"><i class="fa-solid fa-trash"></i> Clear</button>
           <button type="button" data-a="again" hidden><i class="fa-solid fa-pen"></i> Try again</button>
@@ -73,7 +73,7 @@ export class DrawApp extends ApplicationV2 {
       const a = e.target.closest("[data-a]")?.dataset.a;
       if (a === "undo") { if (this.history.length) { this.strokes = this.history.pop(); this.paint(); this.markDirty(); } }
       else if (a === "clear") this.confirmClear();
-      else if (a === "pen" || a === "eraser") this.setTool(a);
+      else if (a === "pen" || (a === "eraser" && this.cfg.eraser !== false)) this.setTool(a);
       else if (a === "submit") this.submit();
       else if (a === "again") this.newAttempt();
     });
