@@ -78,13 +78,14 @@ export class DrawApp extends ApplicationV2 {
     const pt = (e) => { const r = cv.getBoundingClientRect(); return [Math.round((e.clientX - r.left) * SIZE / r.width), Math.round((e.clientY - r.top) * SIZE / r.height)]; };
     cv.addEventListener("pointerdown", (e) => {
       if (this.over || this.busy || (e.pointerType === "mouse" && e.button !== 0)) return;
-      cv.setPointerCapture(e.pointerId);
+      try { cv.setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
       this.cur = [pt(e)]; this.strokes.push(this.cur);
       this.paint(); e.preventDefault();
     });
     cv.addEventListener("pointermove", (e) => {
       if (!this.cur) return;
-      for (const ev of e.getCoalescedEvents?.() ?? [e]) {
+      const co = e.getCoalescedEvents?.();
+      for (const ev of co?.length ? co : [e]) {
         const p = pt(ev), l = this.cur[this.cur.length - 1];
         if (Math.hypot(p[0] - l[0], p[1] - l[1]) >= 2) this.cur.push(p);
       }
@@ -116,11 +117,11 @@ export class DrawApp extends ApplicationV2 {
     const box = this.$(".sc-ref-box"), cnt = this.$(".sc-count");
     box.classList.remove("sc-hidden");
     if (this.cfg.refMode !== "timed") { cnt.textContent = ""; return; }
-    this.left = Math.max(1, Number(this.cfg.refSeconds) || 10);
+    const end = Date.now() + Math.max(1, Number(this.cfg.refSeconds) || 10) * 1000;
     const tick = () => {
-      if (this.left <= 0) { clearInterval(this.timer); box.classList.add("sc-hidden"); cnt.textContent = "Reference hidden."; return; }
-      cnt.textContent = `The reference fades in ${Math.ceil(this.left)} s`;
-      this.left -= 0.25;
+      const left = (end - Date.now()) / 1000;
+      if (left <= 0) { clearInterval(this.timer); box.classList.add("sc-hidden"); cnt.textContent = "Reference hidden."; return; }
+      cnt.textContent = `The reference fades in ${Math.ceil(left)} s`;
     };
     tick();
     this.timer = setInterval(tick, 250);

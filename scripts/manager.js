@@ -90,7 +90,7 @@ export class Manager {
   static cleanStrokes(strokes) {
     const out = [];
     let total = 0;
-    for (const st of Array.isArray(strokes) ? strokes.slice(0, 300) : []) {
+    for (const st of Array.isArray(strokes) ? strokes.slice(0, 600) : []) {
       if (!Array.isArray(st)) continue;
       const pts = [];
       for (const p of st) {
