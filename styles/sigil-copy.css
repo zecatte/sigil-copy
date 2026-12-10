@@ -37,3 +37,5 @@
 .sigil-copy .sc-thumbs canvas { width: 120px; height: 120px; border: 1px solid #5b4630; }
 .sigil-copy-card button { margin-top: 4px; }
 .sc-dir-btn { flex: 0 0 auto; width: auto; margin: 2px; }
+.sigil-copy .sc-tools .sc-on { background: #5b4630; color: #fff; }
+.sigil-copy .sc-canvas.sc-erasing { cursor: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32'><circle cx='16' cy='16' r='14' fill='none' stroke='%23a22' stroke-width='2'/></svg>") 16 16, cell; }

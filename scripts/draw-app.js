@@ -39,7 +39,7 @@ export class DrawApp extends ApplicationV2 {
     super({ id: `sigil-copy-draw-${sigilId}` });
     this.sigilId = sigilId;
     this.cfg = Manager.sigils()[sigilId];
-    this.strokes = []; this.cur = null; this.busy = false; this.over = false;
+    this.strokes = []; this.history = []; this.tool = "pen"; this.cur = null; this.busy = false; this.over = false;
     DrawApp.active.set(sigilId, this);
   }
   get title() { return `Sigil Copy: ${this.cfg?.name ?? ""}`; }
@@ -58,8 +58,10 @@ export class DrawApp extends ApplicationV2 {
       <div class="sc-pad"><div class="sc-h">Your copy</div>
         <canvas class="sc-canvas" width="${SIZE}" height="${SIZE}"></canvas>
         <div class="sc-tools">
+          <button type="button" data-a="pen" class="sc-tool sc-on"><i class="fa-solid fa-pen"></i> Pen</button>
+          <button type="button" data-a="eraser" class="sc-tool"><i class="fa-solid fa-eraser"></i> Eraser</button>
           <button type="button" data-a="undo"><i class="fa-solid fa-rotate-left"></i> Undo</button>
-          <button type="button" data-a="clear"><i class="fa-solid fa-eraser"></i> Clear</button>
+          <button type="button" data-a="clear"><i class="fa-solid fa-trash"></i> Clear</button>
           <button type="button" data-a="again" hidden><i class="fa-solid fa-pen"></i> Try again</button>
           <button type="button" data-a="submit" class="sc-primary"><i class="fa-solid fa-check"></i> Submit</button>
         </div>
@@ -69,8 +71,9 @@ export class DrawApp extends ApplicationV2 {
     this.$(".sc-ref-img").src = route(cfg.image);
     root.addEventListener("click", (e) => {
       const a = e.target.closest("[data-a]")?.dataset.a;
-      if (a === "undo") { this.strokes.pop(); this.paint(); this.markDirty(); }
-      else if (a === "clear") { this.strokes = []; this.paint(); this.markDirty(); }
+      if (a === "undo") { if (this.history.length) { this.strokes = this.history.pop(); this.paint(); this.markDirty(); } }
+      else if (a === "clear") { this.history = []; this.strokes = []; this.paint(); this.markDirty(); }
+      else if (a === "pen" || a === "eraser") this.setTool(a);
       else if (a === "submit") this.submit();
       else if (a === "again") this.newAttempt();
     });
@@ -79,19 +82,28 @@ export class DrawApp extends ApplicationV2 {
     cv.addEventListener("pointerdown", (e) => {
       if (this.over || this.busy || (e.pointerType === "mouse" && e.button !== 0)) return;
       try { cv.setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
-      this.cur = [pt(e)]; this.strokes.push(this.cur);
+      this.snapshot();
+      this.dragging = true;
+      const p = pt(e);
+      if (this.tool === "eraser") this.erase(p);
+      else { this.cur = [p]; this.strokes.push(this.cur); }
       this.paint(); e.preventDefault();
     });
     cv.addEventListener("pointermove", (e) => {
-      if (!this.cur) return;
+      if (!this.dragging) return;
       const co = e.getCoalescedEvents?.();
       for (const ev of co?.length ? co : [e]) {
-        const p = pt(ev), l = this.cur[this.cur.length - 1];
-        if (Math.hypot(p[0] - l[0], p[1] - l[1]) >= 2) this.cur.push(p);
+        const p = pt(ev);
+        if (this.tool === "eraser") { this.erase(p); continue; }
+        const l = this.cur[this.cur.length - 1];
+        const d = Math.hypot(p[0] - l[0], p[1] - l[1]);
+        if (d < 2) continue;
+        const n = Math.ceil(d / 4);
+        for (let k = 1; k <= n; k++) this.cur.push([Math.round(l[0] + (p[0] - l[0]) * k / n), Math.round(l[1] + (p[1] - l[1]) * k / n)]);
       }
       this.paint(); this.markDirty(); e.preventDefault();
     });
-    const end = () => { if (this.cur) { this.cur = null; this.markDirty(); } };
+    const end = () => { if (this.dragging) { this.dragging = false; this.cur = null; this.markDirty(); } };
     cv.addEventListener("pointerup", end);
     cv.addEventListener("pointercancel", end);
     this.paint();
@@ -112,6 +124,30 @@ export class DrawApp extends ApplicationV2 {
   say(text, cls = "") { const s = this.$(".sc-status"); s.textContent = text; s.className = `sc-status ${cls}`; }
   paint() { paintStrokes(this.cv, this.strokes); }
 
+  /** Save the current sketch so Undo can step back to it (Clear empties this history). */
+  snapshot() { this.history.push(this.strokes.map((st) => st.map((p) => [p[0], p[1]]))); if (this.history.length > 40) this.history.shift(); }
+
+  setTool(t) {
+    this.tool = t;
+    this.root.querySelectorAll(".sc-tool").forEach((b) => b.classList.toggle("sc-on", b.dataset.a === t));
+    this.cv.classList.toggle("sc-erasing", t === "eraser");
+  }
+
+  /** Remove the parts of strokes within the eraser radius, splitting strokes where needed. */
+  erase(p, r = 16) {
+    const out = [];
+    for (const st of this.strokes) {
+      let piece = [];
+      for (const q of st) {
+        if (Math.hypot(q[0] - p[0], q[1] - p[1]) <= r) { if (piece.length) out.push(piece); piece = []; }
+        else piece.push(q);
+      }
+      if (piece.length) out.push(piece);
+    }
+    this.strokes = out;
+    this.markDirty();
+  }
+
   startRefTimer() {
     clearInterval(this.timer);
     const box = this.$(".sc-ref-box"), cnt = this.$(".sc-count");
@@ -128,7 +164,7 @@ export class DrawApp extends ApplicationV2 {
   }
 
   newAttempt() {
-    this.strokes = []; this.over = false; this.busy = false;
+    this.strokes = []; this.history = []; this.over = false; this.busy = false;
     this.$("[data-a=again]").hidden = true; this.$("[data-a=submit]").hidden = false;
     this.paint(); this.markDirty(); this.startRefTimer(); this.say(this.triesText());
   }
