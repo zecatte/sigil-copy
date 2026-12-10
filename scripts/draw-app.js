@@ -72,7 +72,7 @@ export class DrawApp extends ApplicationV2 {
     root.addEventListener("click", (e) => {
       const a = e.target.closest("[data-a]")?.dataset.a;
       if (a === "undo") { if (this.history.length) { this.strokes = this.history.pop(); this.paint(); this.markDirty(); } }
-      else if (a === "clear") { this.history = []; this.strokes = []; this.paint(); this.markDirty(); }
+      else if (a === "clear") this.confirmClear();
       else if (a === "pen" || a === "eraser") this.setTool(a);
       else if (a === "submit") this.submit();
       else if (a === "again") this.newAttempt();
@@ -123,6 +123,16 @@ export class DrawApp extends ApplicationV2 {
   }
   say(text, cls = "") { const s = this.$(".sc-status"); s.textContent = text; s.className = `sc-status ${cls}`; }
   paint() { paintStrokes(this.cv, this.strokes); }
+
+  async confirmClear() {
+    if (!this.strokes.length || this.over || this.busy) return;
+    const ok = await foundry.applications.api.DialogV2.confirm({
+      window: { title: "Clear the board" }, content: "<p>Really erase the whole sketch? This cannot be undone.</p>",
+      yes: { label: "Erase it all" }, no: { label: "Keep drawing", default: true }
+    });
+    if (!ok) return;
+    this.history = []; this.strokes = []; this.paint(); this.markDirty();
+  }
 
   /** Save the current sketch so Undo can step back to it (Clear empties this history). */
   snapshot() { this.history.push(this.strokes.map((st) => st.map((p) => [p[0], p[1]]))); if (this.history.length > 40) this.history.shift(); }
