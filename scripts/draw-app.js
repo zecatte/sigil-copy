@@ -65,7 +65,7 @@ export class DrawApp extends ApplicationV2 {
           <button type="button" data-a="again" hidden><i class="fa-solid fa-pen"></i> Try again</button>
           <button type="button" data-a="submit" class="sc-primary"><i class="fa-solid fa-check"></i> Submit</button>
         </div>
-        <div class="sc-status"></div></div>`;
+        <div class="sc-timer"></div><div class="sc-status"></div></div>`;
     this.$ = (s) => root.querySelector(s);
     this.cv = this.$(".sc-canvas");
     this.$(".sc-ref-img").src = route(cfg.image);
@@ -112,6 +112,7 @@ export class DrawApp extends ApplicationV2 {
     else if (!game.user.isGM && cfg.maxTries > 0 && rec.tries >= cfg.maxTries) { this.over = true; this.say("No tries left.", "bad"); }
     else this.say(this.triesText());
     this.startRefTimer();
+    if (!this.over) this.startSketchTimer(this.cfg.timeLimit);
     this.announce();
   }
 
@@ -173,28 +174,52 @@ export class DrawApp extends ApplicationV2 {
     this.timer = setInterval(tick, 250);
   }
 
+  /** Count down the time allowed to draw; at zero the sketch is submitted automatically. 0 = no limit. */
+  startSketchTimer(seconds) {
+    clearInterval(this.sketchTimer);
+    const el = this.$(".sc-timer");
+    seconds = Number(seconds) || 0;
+    if (seconds <= 0) { el.textContent = ""; return; }
+    const end = Date.now() + seconds * 1000;
+    const tick = () => {
+      const left = Math.max(0, Math.ceil((end - Date.now()) / 1000));
+      el.textContent = `Time left: ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+      el.classList.toggle("sc-low", left <= 10);
+      if (left <= 0) { clearInterval(this.sketchTimer); this.dragging = false; this.cur = null; this.submit(true); }
+    };
+    tick();
+    if (end > Date.now()) this.sketchTimer = setInterval(tick, 250);
+  }
+  stopSketchTimer() { clearInterval(this.sketchTimer); this.$(".sc-timer").textContent = ""; }
+  retrySeconds() { return Number(this.cfg.retryTime) > 0 ? this.cfg.retryTime : this.cfg.timeLimit; }
+
   newAttempt() {
     this.strokes = []; this.history = []; this.over = false; this.busy = false;
     this.$("[data-a=again]").hidden = true; this.$("[data-a=submit]").hidden = false;
-    this.paint(); this.markDirty(); this.startRefTimer(); this.say(this.triesText());
+    this.paint(); this.markDirty(); this.startRefTimer(); this.startSketchTimer(this.retrySeconds()); this.say(this.triesText());
   }
 
-  submit() {
+  submit(auto = false) {
     if (this.over || this.busy) return;
-    if (!this.strokes.length) return this.say("Draw something first.", "bad");
+    if (!this.strokes.length && !auto) return this.say("Draw something first.", "bad");
     this.busy = true;
-    this.say("The Keeper studies your copy…");
-    if (!Manager.request("submit", { sigilId: this.sigilId, strokes: this.strokes })) { this.busy = false; this.say(this.triesText()); }
+    this.stopSketchTimer();
+    this.say(auto ? "Time is up. The Keeper studies your copy…" : "The Keeper studies your copy…");
+    if (!Manager.request("submit", { sigilId: this.sigilId, strokes: this.strokes })) {
+      this.busy = false; this.say(this.triesText()); this.startSketchTimer(this.retrySeconds());
+    }
   }
 
   onResult(msg) {
     this.busy = false;
+    this.stopSketchTimer();
     if (msg.error) { this.say(msg.error, "bad"); if (msg.exhausted || /already|No tries/.test(msg.error)) this.over = true; return; }
     const text = Manager.describe(this.cfg, msg.score, msg.passed);
     if (msg.passed) { this.over = true; this.say(`${text}${msg.test ? " (Keeper test, nothing recorded.)" : ""}`, "ok"); return; }
     if (msg.exhausted) { this.over = true; this.say(`${text} No tries left.`, "bad"); return; }
     // Not a match yet: the sketch stays on the canvas so the player can keep drawing, then submit again.
     this.say(`${text} Keep drawing, or Clear to start over. ${this.triesText(msg.tries)}`, "warn");
+    this.startSketchTimer(this.retrySeconds());
   }
 
   // ----- live view for watchers -----
@@ -216,7 +241,7 @@ export class DrawApp extends ApplicationV2 {
   }
 
   async _onClose(options) {
-    clearInterval(this.timer); clearTimeout(this.liveTimer);
+    clearInterval(this.timer); clearInterval(this.sketchTimer); clearTimeout(this.liveTimer);
     this.sendLive(true);
     DrawApp.active.delete(this.sigilId);
     return super._onClose?.(options);

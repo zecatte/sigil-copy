@@ -77,6 +77,8 @@ export class SetupApp extends ApplicationV2 {
         <label>Players see <select name="showScore">${opt("band", d.showScore, "Hint words")}${opt("percent", d.showScore, "Percentage")}${opt("none", d.showScore, "Pass/fail only")}</select></label>
         <label>Reference <select name="refMode">${opt("always", d.refMode, "Stays visible")}${opt("timed", d.refMode, "Disappears after…")}</select></label>
         <label>…seconds <input type="number" name="refSeconds" min="1" value="${d.refSeconds}"></label>
+        <label>Drawing time limit, seconds (0 = none; auto-submits at zero) <input type="number" name="timeLimit" min="0" value="${d.timeLimit ?? 0}"></label>
+        <label>Time for each retry, seconds (0 = same as above) <input type="number" name="retryTime" min="0" value="${d.retryTime ?? 0}"></label>
       </div>
       <label class="sc-chk"><input type="checkbox" name="eraser"${d.eraser !== false ? " checked" : ""}> Players get the Eraser tool</label>
       <label class="sc-chk"><input type="checkbox" name="spectate"${d.spectate ? " checked" : ""}> Other players can watch the drawing</label>
@@ -123,6 +125,8 @@ export class SetupApp extends ApplicationV2 {
     d.showScore = g("showScore").value;
     d.refMode = g("refMode").value;
     d.refSeconds = Math.max(1, Number(g("refSeconds").value) || 10);
+    d.timeLimit = Math.max(0, Math.floor(Number(g("timeLimit").value) || 0));
+    d.retryTime = Math.max(0, Math.floor(Number(g("retryTime").value) || 0));
     d.spectate = g("spectate").checked;
     d.eraser = g("eraser").checked;
     d.journal = g("journal").value.trim();

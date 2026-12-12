@@ -12,7 +12,7 @@ const route = (p) => (foundry.utils.getRoute ? foundry.utils.getRoute(p) : p);
 export const newSigil = () => ({
   id: foundry.utils.randomID(), name: "New sigil", image: "",
   threshold: 80, maxTries: 0, forgiveness: 3, players: [],
-  refMode: "always", refSeconds: 10, spectate: true, eraser: true, showScore: "band",
+  refMode: "always", refSeconds: 10, timeLimit: 0, retryTime: 0, spectate: true, eraser: true, showScore: "band",
   journal: "", sound: "", volume: 0.8, othersOpen: false
 });
 

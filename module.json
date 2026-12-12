@@ -2,7 +2,7 @@
   "id": "sigil-copy",
   "title": "Sigil Copy",
   "description": "The Keeper sets a reference drawing (a rune, a sigil). Chosen players copy it freehand, untimed, while others can watch. The module scores each sketch against the reference, ignoring size and position, and when it reaches the Keeper's match threshold it plays a sound and opens a journal. All data lives in the world; nothing is stored in the module folder.",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "compatibility": { "minimum": "13", "verified": "14" },
   "authors": [{ "name": "zecatte" }],
   "esmodules": ["scripts/main.js"],
